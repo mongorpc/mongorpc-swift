@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 - `onSnapshot` watches the whole collection and filters by id on the client, compared case-insensitively. Before, its `$oid` filter never matched, so it emitted no updates.
 - `onSnapshot` throws errors other than `NOT_FOUND` from the initial read (such as `PERMISSION_DENIED`) instead of reporting a missing document.
 
+### Security
+- Updated dependencies to clear Dependabot alerts: `swift-crypto` 4.2.0 to 5.4.0, `swift-nio-http2` 1.44.0 to 1.47.0 and `swift-nio-extras` 1.31.2 to 1.35.5.
+
 ## [1.0.0] - 2026-01-05
 
 ### Added

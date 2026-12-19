@@ -157,13 +157,25 @@ public class Collection {
         public let value: [String: Any]
     }
 
-    public func watch(pipeline: [[String: Any]] = []) -> AsyncThrowingStream<SendableDocument, Error> {
+    /// Streams changes to this collection, surviving disconnects.
+    ///
+    /// The stream keeps the latest resume token, reconnects with backoff after
+    /// network failures, and yields `["operationType": "resync"]` when the
+    /// server can no longer resume: re-read the data you show when you see it.
+    /// Save `options.onResumeToken` tokens to resume after a restart.
+    ///
+    /// ```swift
+    /// for try await change in collection.watch() {
+    ///     if change.value["operationType"] as? String == "resync" { reload() }
+    /// }
+    /// ```
+    public func watch(pipeline: [[String: Any]] = [], options: WatchOptions = WatchOptions()) -> ChangeStream {
         let dbName = self.database
         let collName = self.name
         let grpcClient = self.client.client
         let callOptions = self.client.callOptions
-        
-        // Convert pipeline synchronously before Task to avoid capturing non-Sendable [[String: Any]]
+
+        // Convert pipeline synchronously to avoid capturing non-Sendable [[String: Any]]
         let pbPipeline = pipeline.map { stage in
             Mongorpc_V1_PipelineStage.with { ps in
                 ps.raw = Mongorpc_V1_MapValue.with { mv in
@@ -171,55 +183,33 @@ public class Collection {
                 }
             }
         }
-        
-        return AsyncThrowingStream { continuation in
-            Task {
-                var req = Mongorpc_V1_WatchRequest()
-                req.database = dbName
-                req.collection = collName
-                req.pipeline = pbPipeline
-                
-                do {
-                    for try await resp in grpcClient.watch(req, callOptions: callOptions) {
-                        if resp.hasEvent {
-                            var event: [String: Any] = [:]
-                            
-                            switch resp.event.operationType {
-                            case .insert: event["operationType"] = "insert"
-                            case .update: event["operationType"] = "update"
-                            case .replace: event["operationType"] = "replace"
-                            case .delete: event["operationType"] = "delete"
-                            case .drop: event["operationType"] = "drop"
-                            case .rename: event["operationType"] = "rename"
-                            case .dropDatabase: event["operationType"] = "dropDatabase"
-                            case .invalidate: event["operationType"] = "invalidate"
-                            default: event["operationType"] = "unknown"
-                            }
-                            
-                            if resp.event.hasDocumentKey {
-                                event["documentKey"] = ["_id": resp.event.documentKey.hex]
-                                event["_id"] = ["_id": resp.event.documentKey.hex]
-                            }
-                            if resp.event.hasFullDocument {
-                                event["fullDocument"] = resp.event.fullDocument.toDict()
-                            }
-                            event["ns"] = ["db": resp.event.database, "coll": resp.event.collection]
-                            
-                            continuation.yield(SendableDocument(value: event))
-                        }
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
+
+        return ChangeStream(open: { resumeAfter, startAfter in
+            var req = Mongorpc_V1_WatchRequest()
+            req.database = dbName
+            req.collection = collName
+            req.pipeline = pbPipeline
+            if resumeAfter != nil || startAfter != nil {
+                req.options = Mongorpc_V1_ChangeStreamOptions.with { o in
+                    if let resumeAfter { o.resumeAfter = resumeAfter }
+                    if let startAfter { o.startAfter = startAfter }
                 }
             }
-        }
+            return grpcClient.watchStream(req, callOptions: callOptions)
+        }, options: options)
     }
 
     /// Streams real-time updates for a specific document.
     ///
     /// First emits the current state of the document, then emits updates
-    /// whenever the document is modified, replaced, or deleted.
+    /// whenever the document is modified, replaced, or deleted. Survives
+    /// disconnects, and re-reads the document if the server cannot resume.
+    /// It re-reads once more when the stream opens, so the first state can
+    /// be emitted twice.
+    ///
+    /// Snapshots re-read current data on every start, so a saved resume
+    /// token is not needed here; `options.onResumeToken` fires as changes
+    /// are read, which can be before a buffered snapshot is handled.
     ///
     /// - Parameter docId: The 24-character hex ObjectId of the document.
     /// - Returns: An AsyncThrowingStream of DocumentSnapshot values.
@@ -234,17 +224,24 @@ public class Collection {
     ///     }
     /// }
     /// ```
-    public func onSnapshot(_ docId: String) -> AsyncThrowingStream<DocumentSnapshot, Error> {
+    public func onSnapshot(_ docId: String, options: WatchOptions = WatchOptions()) -> AsyncThrowingStream<DocumentSnapshot, Error> {
         let dbName = self.database
         let collName = self.name
         let grpcClient = self.client.client
         let callOptions = self.client.callOptions
-        
+        // The server matches ids exactly, and the oid filter is not applied in
+        // change streams, so watch the collection and filter here.
+        // Re-read once the stream answers, so a write made between the first
+        // read and the stream opening is not missed.
+        let changes: ChangeStream = {
+            var stream = watch(options: options)
+            stream.resyncOnOpen = true
+            return stream
+        }()
+
         return AsyncThrowingStream { continuation in
-            Task {
-                // Validate docId (24 character hex string)
-                guard docId.count == 24,
-                      docId.allSatisfy({ $0.isHexDigit }) else {
+            let task = Task {
+                guard docId.count == 24, docId.allSatisfy({ $0.isHexDigit }) else {
                     continuation.finish(throwing: NSError(
                         domain: "MongoRPC",
                         code: -1,
@@ -252,85 +249,39 @@ public class Collection {
                     ))
                     return
                 }
-                
-                // Fetch initial state
-                do {
+                let id = docId.lowercased()
+
+                @Sendable func fetch() async throws -> DocumentSnapshot {
                     var req = Mongorpc_V1_GetDocumentRequest()
                     req.database = dbName
                     req.collection = collName
-                    req.id = Mongorpc_V1_ObjectId.with { $0.hex = docId }
-                    
-                    let response = try await grpcClient.getDocument(req, callOptions: callOptions)
-                    let data = response.document.toDict()
-                    
-                    continuation.yield(DocumentSnapshot(
-                        id: docId,
-                        data: data,
-                        exists: !data.isEmpty
-                    ))
-                } catch {
-                    // Document not found, emit empty state
-                    continuation.yield(DocumentSnapshot(
-                        id: docId,
-                        data: nil,
-                        exists: false
-                    ))
-                }
-                
-                // Start watching with document ID filter
-                var watchReq = Mongorpc_V1_WatchRequest()
-                watchReq.database = dbName
-                watchReq.collection = collName
-                watchReq.pipeline = [
-                    Mongorpc_V1_PipelineStage.with { ps in
-                        ps.raw = Mongorpc_V1_MapValue.with { mv in
-                            mv.fields = [
-                                "$match": Mongorpc_V1_Value.from([
-                                    "documentKey._id": ["$oid": docId]
-                                ])
-                            ]
-                        }
+                    req.id = Mongorpc_V1_ObjectId.with { $0.hex = id }
+                    do {
+                        let response = try await grpcClient.getDocument(req, callOptions: callOptions)
+                        let data = response.document.toDict()
+                        return DocumentSnapshot(id: docId, data: data.isEmpty ? nil : data, exists: !data.isEmpty)
+                    } catch let status as GRPCStatus where status.code == .notFound {
+                        return DocumentSnapshot(id: docId, data: nil, exists: false)
                     }
-                ]
-                
+                }
+
                 do {
-                    for try await resp in grpcClient.watch(watchReq, callOptions: callOptions) {
-                        if resp.hasEvent {
-                            let opType: String
-                            switch resp.event.operationType {
-                            case .insert: opType = "insert"
-                            case .update: opType = "update"
-                            case .replace: opType = "replace"
-                            case .delete: opType = "delete"
-                            case .invalidate: opType = "invalidate"
-                            default: opType = "unknown"
-                            }
-                            
-                            switch opType {
-                            case "insert", "update", "replace":
-                                let data = resp.event.hasFullDocument ? resp.event.fullDocument.toDict() : nil
-                                continuation.yield(DocumentSnapshot(
-                                    id: docId,
-                                    data: data,
-                                    exists: data != nil
-                                ))
-                            case "delete":
-                                continuation.yield(DocumentSnapshot(
-                                    id: docId,
-                                    data: nil,
-                                    exists: false
-                                ))
-                            case "invalidate":
-                                continuation.yield(DocumentSnapshot(
-                                    id: docId,
-                                    data: nil,
-                                    exists: false
-                                ))
-                                continuation.finish()
-                                return
-                            default:
-                                break
-                            }
+                    continuation.yield(try await fetch())
+                    for try await change in changes {
+                        let op = change.value["operationType"] as? String
+                        if op == "resync" {
+                            continuation.yield(try await fetch())
+                            continue
+                        }
+                        guard changeDocumentID(change.value) == id else { continue }
+                        switch op {
+                        case "insert", "update", "replace":
+                            let data = change.value["fullDocument"] as? [String: Any]
+                            continuation.yield(DocumentSnapshot(id: docId, data: data, exists: data != nil))
+                        case "delete":
+                            continuation.yield(DocumentSnapshot(id: docId, data: nil, exists: false))
+                        default:
+                            break
                         }
                     }
                     continuation.finish()
@@ -338,6 +289,7 @@ public class Collection {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 }
@@ -383,102 +335,83 @@ extension Collection {
     ///
     /// - Parameter filter: The filter to match documents against.
     /// - Returns: An AsyncThrowingStream of QuerySnapshot values.
-    public func onQuerySnapshot(_ filter: [String: Any]) -> AsyncThrowingStream<QuerySnapshot, Error> {
+    public func onQuerySnapshot(_ filter: [String: Any], options: WatchOptions = WatchOptions()) -> AsyncThrowingStream<QuerySnapshot, Error> {
         let dbName = self.database
         let collName = self.name
         let grpcClient = self.client.client
         let callOptions = self.client.callOptions
-        
+
         // Pre-convert filter to Sendable proto type before Task
         let pbFilter = Mongorpc_V1_Filter.from(filter)
-        
+
         // Capture filter values for matching (convert to simple string-based comparison)
         let filterValues = filter.mapValues { String(describing: $0) }
-        
+        // Re-read once the stream answers, so a write made between the first
+        // read and the stream opening is not missed.
+        let changes: ChangeStream = {
+            var stream = watch(options: options)
+            stream.resyncOnOpen = true
+            return stream
+        }()
+
         return AsyncThrowingStream { continuation in
-            Task {
-                // Local state: map of ID -> Document
-                var state: [String: [String: Any]] = [:]
-                
-                // Fetch initial documents
-                do {
+            let task = Task {
+                @Sendable func load() async throws -> [String: SendableDocument] {
                     var req = Mongorpc_V1_ListDocumentsRequest()
                     req.database = dbName
                     req.collection = collName
                     req.filter = pbFilter
-                    
-                    let response = try await grpcClient.listDocuments(req, callOptions: callOptions)
-                    for doc in response.documents {
-                        let dict = doc.toDict()
-                        if let id = dict["_id"] as? String {
-                            state[id] = dict
+                    // Read every page: a resync replaces the whole result.
+                    var out: [String: SendableDocument] = [:]
+                    repeat {
+                        let response = try await grpcClient.listDocuments(req, callOptions: callOptions)
+                        for doc in response.documents {
+                            let dict = doc.toDict()
+                            if let id = dict["_id"] as? String {
+                                out[id.lowercased()] = SendableDocument(value: dict)
+                            }
                         }
-                    }
-                } catch {
-                    continuation.finish(throwing: error)
-                    return
+                        req.pageToken = response.nextPageToken
+                    } while !req.pageToken.isEmpty
+                    return out
                 }
-                
-                // Emit initial state
-                continuation.yield(QuerySnapshot(documents: Array(state.values)))
-                
-                // Watch entire collection (broad watch)
-                var watchReq = Mongorpc_V1_WatchRequest()
-                watchReq.database = dbName
-                watchReq.collection = collName
-                
+
                 do {
-                    for try await resp in grpcClient.watch(watchReq, callOptions: callOptions) {
-                        if resp.hasEvent {
-                            let opType: String
-                            switch resp.event.operationType {
-                            case .insert: opType = "insert"
-                            case .update: opType = "update"
-                            case .replace: opType = "replace"
-                            case .delete: opType = "delete"
-                            case .invalidate: opType = "invalidate"
-                            default: opType = "unknown"
-                            }
-                            
-                            var docId: String?
-                            var fullDoc: [String: Any]?
-                            
-                            if resp.event.hasFullDocument {
-                                fullDoc = resp.event.fullDocument.toDict()
-                                docId = fullDoc?["_id"] as? String
-                            }
-                            if docId == nil && resp.event.hasDocumentKey {
-                                docId = resp.event.documentKey.hex
-                            }
-                            
-                            guard let id = docId else { continue }
-                            
-                            var stateChanged = false
-                            
-                            switch opType {
-                            case "insert", "update", "replace":
-                                if let doc = fullDoc, matchesFilter(doc, filterValues: filterValues) {
-                                    state[id] = doc
-                                    stateChanged = true
-                                } else if state[id] != nil {
-                                    state.removeValue(forKey: id)
-                                    stateChanged = true
-                                }
-                            case "delete":
-                                if state[id] != nil {
-                                    state.removeValue(forKey: id)
-                                    stateChanged = true
-                                }
-                            case "invalidate":
-                                state.removeAll()
+                    // Local state: map of ID -> Document
+                    var state = try await load()
+                    continuation.yield(QuerySnapshot(documents: state.values.map(\.value)))
+
+                    for try await change in changes {
+                        let op = change.value["operationType"] as? String
+                        if op == "resync" {
+                            state = try await load()
+                            continuation.yield(QuerySnapshot(documents: state.values.map(\.value)))
+                            continue
+                        }
+                        guard let id = changeDocumentID(change.value) else { continue }
+                        let fullDoc = change.value["fullDocument"] as? [String: Any]
+                        var stateChanged = false
+
+                        switch op {
+                        case "insert", "update", "replace":
+                            if let doc = fullDoc, matchesFilter(doc, filterValues: filterValues) {
+                                state[id] = SendableDocument(value: doc)
                                 stateChanged = true
-                            default:
-                                break
+                            } else if state[id] != nil {
+                                state.removeValue(forKey: id)
+                                stateChanged = true
                             }
-                            
-                            if stateChanged {
-                                continuation.yield(QuerySnapshot(documents: Array(state.values)))
+                        case "delete":
+                            if state[id] != nil {
+                                state.removeValue(forKey: id)
+                                stateChanged = true
                             }
+                        default:
+                            break
+                        }
+
+                        if stateChanged {
+                            continuation.yield(QuerySnapshot(documents: state.values.map(\.value)))
                         }
                     }
                     continuation.finish()
@@ -486,8 +419,20 @@ extension Collection {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
+}
+
+/// The lowercased document id of a change event dictionary.
+func changeDocumentID(_ change: [String: Any]) -> String? {
+    if let key = change["documentKey"] as? [String: Any], let id = key["_id"] as? String, !id.isEmpty {
+        return id.lowercased()
+    }
+    if let doc = change["fullDocument"] as? [String: Any], let id = doc["_id"] as? String {
+        return id.lowercased()
+    }
+    return nil
 }
 
 /// Simple filter matching for top-level field equality.

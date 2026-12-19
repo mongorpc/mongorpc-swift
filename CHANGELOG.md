@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Resumable `watch()`**: reconnects with jittered backoff after network failures and continues from the last resume token (including server heartbeats), so no change is missed. Yields `["operationType": "resync"]` once a fresh stream is open when the server can no longer resume. New `WatchOptions` (`resumeAfter`, `startAfter`, `reconnect`, `initialDelay`, `maxDelay`, `maxAttempts`, `onResumeToken`); events carry `resumeToken` (`Data`) and `clusterTime` (`Date`).
+- `onSnapshot` and `onQuerySnapshot` survive disconnects, re-read after a resync, and accept `options:`. They also re-read once the stream opens, so a write made during startup is not missed (the first state can be emitted twice). `onQuerySnapshot` reads every page when it re-reads.
+- A reconnect with no resume token also yields `resync`, since the new stream starts at the current time.
+
+### Changed
+- `watch()` returns a `ChangeStream` (an `AsyncSequence` of `SendableDocument`) instead of `AsyncThrowingStream`. `for try await` code is unchanged.
+- `onSnapshot` watches the whole collection and filters by id on the client, compared case-insensitively. Before, its `$oid` filter never matched, so it emitted no updates.
+- `onSnapshot` throws errors other than `NOT_FOUND` from the initial read (such as `PERMISSION_DENIED`) instead of reporting a missing document.
+
 ## [1.0.0] - 2026-01-05
 
 ### Added

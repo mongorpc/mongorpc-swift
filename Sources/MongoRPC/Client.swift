@@ -8,11 +8,34 @@ public class MongoRPC {
     internal let client: Mongorpc_V1_MongoRPCAsyncClient
     private let group: EventLoopGroup
     internal var callOptions: CallOptions
+    private let closedLock = NSLock()
+    private var closed = false
     
-    public init(host: String, port: Int, apiKey: String? = nil, token: String? = nil) {
-        self.group = PlatformSupport.makeEventLoopGroup(loopCount: 1)
-        self.channel = ClientConnection.insecure(group: group)
-            .connect(host: host, port: port)
+    /// Connects to a MongoRPC server.
+    ///
+    /// - Parameters:
+    ///   - security: TLS settings. The default, `.automatic`, uses TLS for every
+    ///     host except loopback addresses. Pass `.insecure` to send traffic in
+    ///     plaintext to another host (local networks only), or
+    ///     `.tls(try TLSOptions(caFile:))` to trust a private CA.
+    public init(
+        host: String,
+        port: Int,
+        apiKey: String? = nil,
+        token: String? = nil,
+        security: ConnectionSecurity = .automatic
+    ) {
+        let transport = ResolvedTransport(security, host: host)
+        self.group = transport.makeEventLoopGroup()
+        switch transport {
+        case .plaintext:
+            self.channel = ClientConnection.insecure(group: group)
+                .connect(host: host, port: port)
+        case .tls(let options):
+            self.channel = ClientConnection
+                .usingTLS(with: options.grpcConfiguration(compatibleWith: group), on: group)
+                .connect(host: host, port: port)
+        }
         self.client = Mongorpc_V1_MongoRPCAsyncClient(channel: channel)
         
         self.callOptions = CallOptions()
@@ -25,7 +48,7 @@ public class MongoRPC {
     }
     
     deinit {
-        try? group.syncShutdownGracefully()
+        close()
     }
     
     public func database(_ name: String) -> Database {
@@ -33,6 +56,12 @@ public class MongoRPC {
     }
     
     public func close() {
+        let alreadyClosed = closedLock.withLock { () -> Bool in
+            defer { closed = true }
+            return closed
+        }
+        if alreadyClosed { return }
+        try? channel.close().wait()
         try? group.syncShutdownGracefully()
     }
 }

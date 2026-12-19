@@ -11,12 +11,22 @@ public struct AdminClientConfig {
     public let port: Int
     public let adminKey: String
     public let adminSecret: String
+    /// TLS settings. The default, `.automatic`, uses TLS for every host except
+    /// loopback addresses.
+    public var security: ConnectionSecurity
     
-    public init(host: String, port: Int, adminKey: String, adminSecret: String) {
+    public init(
+        host: String,
+        port: Int,
+        adminKey: String,
+        adminSecret: String,
+        security: ConnectionSecurity = .automatic
+    ) {
         self.host = host
         self.port = port
         self.adminKey = adminKey
         self.adminSecret = adminSecret
+        self.security = security
     }
 }
 
@@ -79,10 +89,11 @@ public class MongoRPCAdminClient {
     let adminSecret: String
     
     public init(_ config: AdminClientConfig) throws {
-        self.group = PlatformSupport.makeEventLoopGroup(loopCount: 1)
+        let transport = ResolvedTransport(config.security, host: config.host)
+        self.group = transport.makeEventLoopGroup()
         self.channel = try GRPCChannelPool.with(
             target: .host(config.host, port: config.port),
-            transportSecurity: .plaintext,
+            transportSecurity: transport.grpcSecurity(for: group),
             eventLoopGroup: self.group
         )
         self.client = Mongorpc_V1_MongoRPCAsyncClient(channel: channel)

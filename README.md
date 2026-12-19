@@ -47,6 +47,27 @@ try await users.updateById(id!, update: ["$set": ["verified": true]])
 try await users.deleteById(id!)
 ```
 
+## Connecting securely
+
+The client uses TLS for every host except loopback addresses (`localhost`, `127.0.0.1`, `::1`), so API keys and tokens are never sent in plaintext over the network. A local dev server needs no setup.
+
+```swift
+// Remote server: TLS with the system trust store (the default).
+let client = MongoRPC(host: "api.example.com", port: 443, token: jwt)
+
+// Server with a private or self-signed CA.
+let client = MongoRPC(
+    host: "mongorpc.internal", port: 50051, token: jwt,
+    security: .tls(try TLSOptions(caFile: "/etc/mongorpc/ca.pem"))
+)
+
+// Plaintext to a non-loopback host, e.g. a dev server on your LAN or a
+// sidecar behind a TLS-terminating proxy. Credentials travel unencrypted.
+let client = MongoRPC(host: "192.168.1.20", port: 50051, security: .insecure)
+```
+
+`TLSOptions(caPEM:)` takes the certificate as a string, and `serverHostnameOverride:` checks the certificate against a different name than the one you dial. `AdminClientConfig` takes the same `security:` argument.
+
 ## Real-time changes
 
 `watch()` streams changes and survives disconnects: it keeps the latest resume token, reconnects with backoff, and yields `["operationType": "resync"]` when the server can no longer resume, so you know to re-read. Pass `onResumeToken` to save the token and continue after a restart. Leaving the loop, or cancelling its task, closes the stream.

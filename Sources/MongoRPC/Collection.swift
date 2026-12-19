@@ -57,75 +57,86 @@ public class Collection {
     }
     
     // MARK: - Write Operations
+    //
+    // Every write takes an optional `idempotencyKey`. A v2.0 server applies a
+    // write with a given key at most once and returns the first result to
+    // retries, so `$inc` and `$push` are safe to retry. Use a new random key
+    // (such as `UUID().uuidString`) per logical write and resend it on retry.
     
-    public func insertOne(_ document: [String: Any]) async throws -> String? {
+    public func insertOne(_ document: [String: Any], idempotencyKey: String? = nil) async throws -> String? {
         var req = Mongorpc_V1_CreateDocumentRequest()
         req.database = database
         req.collection = name
         req.document = Mongorpc_V1_Document.from(document)
+        req.idempotencyKey = idempotencyKey ?? ""
         
         let response = try await client.client.createDocument(req, callOptions: client.callOptions)
         return response.document.id.hex
     }
     
-    public func insertMany(_ documents: [[String: Any]]) async throws -> [String] {
+    public func insertMany(_ documents: [[String: Any]], idempotencyKey: String? = nil) async throws -> [String] {
         var req = Mongorpc_V1_InsertManyRequest()
         req.database = database
         req.collection = name
         req.documents = documents.map { Mongorpc_V1_Document.from($0) }
+        req.idempotencyKey = idempotencyKey ?? ""
         
         let response = try await client.client.insertMany(req, callOptions: client.callOptions)
         return response.insertedIds.map { $0.hex }
     }
     
-    public func updateOne(filter: [String: Any], update: [String: Any]) async throws {
+    public func updateOne(filter: [String: Any], update: [String: Any], idempotencyKey: String? = nil) async throws {
         // Fallback approach: Find ID then update by ID, assuming MongoRPC behavior.
         // Or if backend supports updateMany with limit.
         if let doc = try await findOne(filter), let id = doc["_id"] as? String {
-            try await updateById(id, update: update)
+            try await updateById(id, update: update, idempotencyKey: idempotencyKey)
         }
     }
     
-    public func updateById(_ id: String, update: [String: Any]) async throws {
+    public func updateById(_ id: String, update: [String: Any], idempotencyKey: String? = nil) async throws {
         var req = Mongorpc_V1_UpdateDocumentRequest()
         req.database = database
         req.collection = name
         req.id = Mongorpc_V1_ObjectId.with { $0.hex = id }
         req.update = Mongorpc_V1_UpdateSpec.from(update)
+        req.idempotencyKey = idempotencyKey ?? ""
         
         _ = try await client.client.updateDocument(req, callOptions: client.callOptions)
     }
     
-    public func updateMany(filter: [String: Any], update: [String: Any]) async throws {
+    public func updateMany(filter: [String: Any], update: [String: Any], idempotencyKey: String? = nil) async throws {
         var req = Mongorpc_V1_UpdateManyRequest()
         req.database = database
         req.collection = name
         req.filter = Mongorpc_V1_Filter.from(filter)
         req.update = Mongorpc_V1_UpdateSpec.from(update)
+        req.idempotencyKey = idempotencyKey ?? ""
         
         _ = try await client.client.updateMany(req, callOptions: client.callOptions)
     }
     
-    public func deleteById(_ id: String) async throws {
+    public func deleteById(_ id: String, idempotencyKey: String? = nil) async throws {
         var req = Mongorpc_V1_DeleteDocumentRequest()
         req.database = database
         req.collection = name
         req.id = Mongorpc_V1_ObjectId.with { $0.hex = id }
+        req.idempotencyKey = idempotencyKey ?? ""
         
         _ = try await client.client.deleteDocument(req, callOptions: client.callOptions)
     }
     
-    public func deleteOne(filter: [String: Any]) async throws {
+    public func deleteOne(filter: [String: Any], idempotencyKey: String? = nil) async throws {
         if let doc = try await findOne(filter), let id = doc["_id"] as? String {
-             try await deleteById(id)
+             try await deleteById(id, idempotencyKey: idempotencyKey)
         }
     }
     
-    public func deleteMany(filter: [String: Any]) async throws {
+    public func deleteMany(filter: [String: Any], idempotencyKey: String? = nil) async throws {
         var req = Mongorpc_V1_DeleteManyRequest()
         req.database = database
         req.collection = name
         req.filter = Mongorpc_V1_Filter.from(filter)
+        req.idempotencyKey = idempotencyKey ?? ""
         
         _ = try await client.client.deleteMany(req, callOptions: client.callOptions)
     }

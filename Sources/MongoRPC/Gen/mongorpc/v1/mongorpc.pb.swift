@@ -435,6 +435,14 @@ public struct Mongorpc_V1_CreateDocumentRequest: Sendable {
   /// Bypass document validation.
   public var bypassDocumentValidation: Bool = false
 
+  /// Optional key that makes this write safe to retry. A repeat of the same
+  /// request with the same key by the same caller, within the server's
+  /// retention window (24 hours by default), returns the first result
+  /// without writing again. Reusing a key for a different request returns
+  /// FAILED_PRECONDITION. At most 128 characters; not allowed together with
+  /// transaction.
+  public var idempotencyKey: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -530,6 +538,14 @@ public struct Mongorpc_V1_UpdateDocumentRequest: Sendable {
   /// Return the updated document.
   public var returnDocument: Bool = false
 
+  /// Optional key that makes this write safe to retry. A repeat of the same
+  /// request with the same key by the same caller, within the server's
+  /// retention window (24 hours by default), returns the first result
+  /// without writing again. Reusing a key for a different request returns
+  /// FAILED_PRECONDITION. At most 128 characters; not allowed together with
+  /// transaction.
+  public var idempotencyKey: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -607,6 +623,14 @@ public struct Mongorpc_V1_DeleteDocumentRequest: Sendable {
 
   /// Write within a transaction.
   public var transaction: Data = Data()
+
+  /// Optional key that makes this write safe to retry. A repeat of the same
+  /// request with the same key by the same caller, within the server's
+  /// retention window (24 hours by default), returns the first result
+  /// without writing again. Reusing a key for a different request returns
+  /// FAILED_PRECONDITION. At most 128 characters; not allowed together with
+  /// transaction.
+  public var idempotencyKey: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -977,6 +1001,14 @@ public struct Mongorpc_V1_InsertManyRequest: Sendable {
   /// Bypass document validation.
   public var bypassDocumentValidation: Bool = false
 
+  /// Optional key that makes this write safe to retry. A repeat of the same
+  /// request with the same key by the same caller, within the server's
+  /// retention window (24 hours by default), returns the first result
+  /// without writing again. Reusing a key for a different request returns
+  /// FAILED_PRECONDITION. At most 128 characters; not allowed together with
+  /// transaction.
+  public var idempotencyKey: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1049,6 +1081,14 @@ public struct Mongorpc_V1_UpdateManyRequest: Sendable {
   /// Array filters.
   public var arrayFilters: [Mongorpc_V1_MapValue] = []
 
+  /// Optional key that makes this write safe to retry. A repeat of the same
+  /// request with the same key by the same caller, within the server's
+  /// retention window (24 hours by default), returns the first result
+  /// without writing again. Reusing a key for a different request returns
+  /// FAILED_PRECONDITION. At most 128 characters; not allowed together with
+  /// transaction.
+  public var idempotencyKey: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1104,6 +1144,14 @@ public struct Mongorpc_V1_DeleteManyRequest: Sendable {
 
   /// Write within a transaction.
   public var transaction: Data = Data()
+
+  /// Optional key that makes this write safe to retry. A repeat of the same
+  /// request with the same key by the same caller, within the server's
+  /// retention window (24 hours by default), returns the first result
+  /// without writing again. Reusing a key for a different request returns
+  /// FAILED_PRECONDITION. At most 128 characters; not allowed together with
+  /// transaction.
+  public var idempotencyKey: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2902,7 +2950,7 @@ extension Mongorpc_V1_ListDocumentsResponse: SwiftProtobuf.Message, SwiftProtobu
 
 extension Mongorpc_V1_CreateDocumentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CreateDocumentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}document\0\u{1}transaction\0\u{3}bypass_document_validation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}document\0\u{1}transaction\0\u{3}bypass_document_validation\0\u{3}idempotency_key\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -2915,6 +2963,7 @@ extension Mongorpc_V1_CreateDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
       case 3: try { try decoder.decodeSingularMessageField(value: &self._document) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self.transaction) }()
       case 5: try { try decoder.decodeSingularBoolField(value: &self.bypassDocumentValidation) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.idempotencyKey) }()
       default: break
       }
     }
@@ -2940,6 +2989,9 @@ extension Mongorpc_V1_CreateDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
     if self.bypassDocumentValidation != false {
       try visitor.visitSingularBoolField(value: self.bypassDocumentValidation, fieldNumber: 5)
     }
+    if !self.idempotencyKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.idempotencyKey, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -2949,6 +3001,7 @@ extension Mongorpc_V1_CreateDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
     if lhs._document != rhs._document {return false}
     if lhs.transaction != rhs.transaction {return false}
     if lhs.bypassDocumentValidation != rhs.bypassDocumentValidation {return false}
+    if lhs.idempotencyKey != rhs.idempotencyKey {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -2995,7 +3048,7 @@ extension Mongorpc_V1_CreateDocumentResponse: SwiftProtobuf.Message, SwiftProtob
 
 extension Mongorpc_V1_UpdateDocumentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpdateDocumentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}id\0\u{1}update\0\u{1}precondition\0\u{1}upsert\0\u{1}transaction\0\u{3}array_filters\0\u{3}return_document\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}id\0\u{1}update\0\u{1}precondition\0\u{1}upsert\0\u{1}transaction\0\u{3}array_filters\0\u{3}return_document\0\u{3}idempotency_key\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3012,6 +3065,7 @@ extension Mongorpc_V1_UpdateDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
       case 7: try { try decoder.decodeSingularBytesField(value: &self.transaction) }()
       case 8: try { try decoder.decodeRepeatedMessageField(value: &self.arrayFilters) }()
       case 9: try { try decoder.decodeSingularBoolField(value: &self.returnDocument) }()
+      case 10: try { try decoder.decodeSingularStringField(value: &self.idempotencyKey) }()
       default: break
       }
     }
@@ -3049,6 +3103,9 @@ extension Mongorpc_V1_UpdateDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
     if self.returnDocument != false {
       try visitor.visitSingularBoolField(value: self.returnDocument, fieldNumber: 9)
     }
+    if !self.idempotencyKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.idempotencyKey, fieldNumber: 10)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3062,6 +3119,7 @@ extension Mongorpc_V1_UpdateDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
     if lhs.transaction != rhs.transaction {return false}
     if lhs.arrayFilters != rhs.arrayFilters {return false}
     if lhs.returnDocument != rhs.returnDocument {return false}
+    if lhs.idempotencyKey != rhs.idempotencyKey {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3108,7 +3166,7 @@ extension Mongorpc_V1_UpdateDocumentResponse: SwiftProtobuf.Message, SwiftProtob
 
 extension Mongorpc_V1_DeleteDocumentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeleteDocumentRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}id\0\u{1}precondition\0\u{1}transaction\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}id\0\u{1}precondition\0\u{1}transaction\0\u{3}idempotency_key\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3121,6 +3179,7 @@ extension Mongorpc_V1_DeleteDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
       case 3: try { try decoder.decodeSingularMessageField(value: &self._id) }()
       case 4: try { try decoder.decodeSingularMessageField(value: &self._precondition) }()
       case 5: try { try decoder.decodeSingularBytesField(value: &self.transaction) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.idempotencyKey) }()
       default: break
       }
     }
@@ -3146,6 +3205,9 @@ extension Mongorpc_V1_DeleteDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
     if !self.transaction.isEmpty {
       try visitor.visitSingularBytesField(value: self.transaction, fieldNumber: 5)
     }
+    if !self.idempotencyKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.idempotencyKey, fieldNumber: 6)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3155,6 +3217,7 @@ extension Mongorpc_V1_DeleteDocumentRequest: SwiftProtobuf.Message, SwiftProtobu
     if lhs._id != rhs._id {return false}
     if lhs._precondition != rhs._precondition {return false}
     if lhs.transaction != rhs.transaction {return false}
+    if lhs.idempotencyKey != rhs.idempotencyKey {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3702,7 +3765,7 @@ extension Mongorpc_V1_DistinctResponse: SwiftProtobuf.Message, SwiftProtobuf._Me
 
 extension Mongorpc_V1_InsertManyRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".InsertManyRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}documents\0\u{1}ordered\0\u{1}transaction\0\u{3}bypass_document_validation\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}documents\0\u{1}ordered\0\u{1}transaction\0\u{3}bypass_document_validation\0\u{3}idempotency_key\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3716,6 +3779,7 @@ extension Mongorpc_V1_InsertManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       case 4: try { try decoder.decodeSingularBoolField(value: &self.ordered) }()
       case 5: try { try decoder.decodeSingularBytesField(value: &self.transaction) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.bypassDocumentValidation) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.idempotencyKey) }()
       default: break
       }
     }
@@ -3740,6 +3804,9 @@ extension Mongorpc_V1_InsertManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if self.bypassDocumentValidation != false {
       try visitor.visitSingularBoolField(value: self.bypassDocumentValidation, fieldNumber: 6)
     }
+    if !self.idempotencyKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.idempotencyKey, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3750,6 +3817,7 @@ extension Mongorpc_V1_InsertManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.ordered != rhs.ordered {return false}
     if lhs.transaction != rhs.transaction {return false}
     if lhs.bypassDocumentValidation != rhs.bypassDocumentValidation {return false}
+    if lhs.idempotencyKey != rhs.idempotencyKey {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3796,7 +3864,7 @@ extension Mongorpc_V1_InsertManyResponse: SwiftProtobuf.Message, SwiftProtobuf._
 
 extension Mongorpc_V1_UpdateManyRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UpdateManyRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}filter\0\u{1}update\0\u{1}upsert\0\u{1}transaction\0\u{3}array_filters\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}filter\0\u{1}update\0\u{1}upsert\0\u{1}transaction\0\u{3}array_filters\0\u{3}idempotency_key\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3811,6 +3879,7 @@ extension Mongorpc_V1_UpdateManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       case 5: try { try decoder.decodeSingularBoolField(value: &self.upsert) }()
       case 6: try { try decoder.decodeSingularBytesField(value: &self.transaction) }()
       case 7: try { try decoder.decodeRepeatedMessageField(value: &self.arrayFilters) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.idempotencyKey) }()
       default: break
       }
     }
@@ -3842,6 +3911,9 @@ extension Mongorpc_V1_UpdateManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.arrayFilters.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.arrayFilters, fieldNumber: 7)
     }
+    if !self.idempotencyKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.idempotencyKey, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3853,6 +3925,7 @@ extension Mongorpc_V1_UpdateManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.upsert != rhs.upsert {return false}
     if lhs.transaction != rhs.transaction {return false}
     if lhs.arrayFilters != rhs.arrayFilters {return false}
+    if lhs.idempotencyKey != rhs.idempotencyKey {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -3894,7 +3967,7 @@ extension Mongorpc_V1_UpdateManyResponse: SwiftProtobuf.Message, SwiftProtobuf._
 
 extension Mongorpc_V1_DeleteManyRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeleteManyRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}filter\0\u{1}transaction\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}database\0\u{1}collection\0\u{1}filter\0\u{1}transaction\0\u{3}idempotency_key\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3906,6 +3979,7 @@ extension Mongorpc_V1_DeleteManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
       case 2: try { try decoder.decodeSingularStringField(value: &self.collection) }()
       case 3: try { try decoder.decodeSingularMessageField(value: &self._filter) }()
       case 4: try { try decoder.decodeSingularBytesField(value: &self.transaction) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.idempotencyKey) }()
       default: break
       }
     }
@@ -3928,6 +4002,9 @@ extension Mongorpc_V1_DeleteManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if !self.transaction.isEmpty {
       try visitor.visitSingularBytesField(value: self.transaction, fieldNumber: 4)
     }
+    if !self.idempotencyKey.isEmpty {
+      try visitor.visitSingularStringField(value: self.idempotencyKey, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -3936,6 +4013,7 @@ extension Mongorpc_V1_DeleteManyRequest: SwiftProtobuf.Message, SwiftProtobuf._M
     if lhs.collection != rhs.collection {return false}
     if lhs._filter != rhs._filter {return false}
     if lhs.transaction != rhs.transaction {return false}
+    if lhs.idempotencyKey != rhs.idempotencyKey {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

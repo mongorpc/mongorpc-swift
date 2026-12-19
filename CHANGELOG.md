@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Idempotent writes.** `insertOne`, `insertMany`, `updateById`, `updateOne`, `updateMany`, `deleteById`, `deleteOne` and `deleteMany` take an optional `idempotencyKey:`; a v2.0 server applies a write with a given key once and returns the first result to retries.
 - **Resumable `watch()`**: reconnects with jittered backoff after network failures and continues from the last resume token (including server heartbeats), so no change is missed. Yields `["operationType": "resync"]` once a fresh stream is open when the server can no longer resume. New `WatchOptions` (`resumeAfter`, `startAfter`, `reconnect`, `initialDelay`, `maxDelay`, `maxAttempts`, `onResumeToken`); events carry `resumeToken` (`Data`) and `clusterTime` (`Date`).
 - `onSnapshot` and `onQuerySnapshot` survive disconnects, re-read after a resync, and accept `options:`. They also re-read once the stream opens, so a write made during startup is not missed (the first state can be emitted twice). `onQuerySnapshot` reads every page when it re-reads.
 - A reconnect with no resume token also yields `resync`, since the new stream starts at the current time.

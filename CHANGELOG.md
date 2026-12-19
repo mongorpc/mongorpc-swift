@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- `Date` values are sent as BSON dates instead of ISO strings, matching the other SDKs. **Needs server 2.0.1 or later**; server 2.0.0 rejects dates.
+- `Data` is sent as binary and `UUID` as a BSON UUID.
+  - Upgrading: fields written by 2.0.0 hold ISO strings, and a `Date` filter does not match them. Convert them once, for example in `mongosh`: `db.notes.updateMany({ createdAt: { $type: 'string' } }, [{ $set: { createdAt: { $toDate: '$createdAt' } } }])`.
+- `onQuerySnapshot` compares dates and binary data by value, not by their descriptions.
+
+### Fixed
+- Reading dates, 32-bit integers, binary data, Decimal128 (as `String`), UUIDs (as `UUID`), regexes (pattern) and geo points (GeoJSON) returned `nil`.
+
 ## [2.0.0] - 2026-12-19
 
 ### Added

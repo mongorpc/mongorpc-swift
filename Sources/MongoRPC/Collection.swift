@@ -356,7 +356,7 @@ extension Collection {
         let pbFilter = Mongorpc_V1_Filter.from(filter)
 
         // Capture filter values for matching (convert to simple string-based comparison)
-        let filterValues = filter.mapValues { String(describing: $0) }
+        let filterValues = filter.mapValues { matchKey($0) }
         // Re-read once the stream answers, so a write made between the first
         // read and the stream opening is not missed.
         let changes: ChangeStream = {
@@ -446,13 +446,23 @@ func changeDocumentID(_ change: [String: Any]) -> String? {
     return nil
 }
 
+/// A comparison key for equality matching. Dates and binary data are keyed
+/// by value: their descriptions drop fractional seconds or show only a size.
+func matchKey(_ value: Any) -> String {
+    switch value {
+    case let date as Date: return "date:\(date.timeIntervalSince1970)"
+    case let data as Data: return "data:\(data.base64EncodedString())"
+    default: return String(describing: value)
+    }
+}
+
 /// Simple filter matching for top-level field equality.
 private func matchesFilter(_ doc: [String: Any], filterValues: [String: String]) -> Bool {
     if filterValues.isEmpty { return true }
     
     for (key, filterValue) in filterValues {
         guard let docValue = doc[key] else { return false }
-        if String(describing: docValue) != filterValue {
+        if matchKey(docValue) != filterValue {
             return false
         }
     }

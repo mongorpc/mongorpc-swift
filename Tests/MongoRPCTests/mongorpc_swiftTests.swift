@@ -58,3 +58,14 @@ struct DocumentConversionTests {
         #expect(dict["name"] as? String == "Alice")
     }
 }
+
+@Suite("Snapshot matching")
+struct MatchKeyTests {
+    @Test func binaryAndDatesCompareByValue() {
+        #expect(matchKey(Data([1, 2, 3])) != matchKey(Data([4, 5, 6])))
+        #expect(matchKey(Data([1, 2, 3])) == matchKey(Data([1, 2, 3])))
+        let d = Date(timeIntervalSince1970: 1_000.25)
+        #expect(matchKey(d) != matchKey(Date(timeIntervalSince1970: 1_000.5)))
+        #expect(matchKey(d) == matchKey(Date(timeIntervalSince1970: 1_000.25)))
+    }
+}

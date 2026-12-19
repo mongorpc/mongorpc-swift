@@ -161,4 +161,45 @@ struct ResumableWatchTests {
         #expect(doc?["clusterTime"] is Date)
         #expect(changeDocumentID(doc ?? [:]) == "65a1b2c3d4e5f60718293a4b")
     }
+
+    @Test func tokenlessReconnectAsksForAResync() async throws {
+        let rec = Recorder()
+        var core = ResumableWatchCore(open: scripted([
+            ([], GRPCStatus(code: .unavailable, message: "down")),
+            ([heartbeat(1), insert(2)], nil),
+        ], rec), options: fast)
+        #expect(try await take(&core, 2) == ["resync", "event:2"])
+    }
+
+    @Test func resyncOnOpenWaitsForTheFirstResponse() async throws {
+        let rec = Recorder()
+        var core = ResumableWatchCore(open: scripted([([heartbeat(1), insert(2)], nil)], rec), options: fast, resyncOnOpen: true)
+        #expect(try await take(&core, 2) == ["resync", "event:2"])
+    }
+
+    @Test func repeatedOutOfRangeOnFreshStreamsHitsTheLimit() async throws {
+        let rec = Recorder()
+        var opts = fast
+        opts.resumeAfter = Data([7])
+        opts.maxAttempts = 2
+        let gone = GRPCStatus(code: .outOfRange, message: "gone")
+        var core = ResumableWatchCore(open: scripted(Array(repeating: ([], gone), count: 10), rec), options: opts)
+        await #expect(throws: GRPCStatus.self) { _ = try await core.next() }
+        // The saved token, then one fresh try plus two retries.
+        #expect(rec.starts.count == 4)
+    }
+
+    @Test func serverCancelledIsAnError() async throws {
+        let rec = Recorder()
+        var opts = fast
+        opts.reconnect = false
+        var core = ResumableWatchCore(open: scripted([([], GRPCStatus(code: .cancelled, message: "x"))], rec), options: opts)
+        await #expect(throws: GRPCStatus.self) { _ = try await core.next() }
+    }
+
+    @Test func badDelaysAreClamped() {
+        #expect(ResumableWatchCore.backoffDelay(attempt: 1, initial: -1, max: 30) == 0)
+        #expect(ResumableWatchCore.backoffDelay(attempt: 3, initial: 0.5, max: .nan) == 0)
+        #expect(ResumableWatchCore.backoffDelay(attempt: 100, initial: 1, max: 1e300) <= 3600)
+    }
 }

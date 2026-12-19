@@ -204,6 +204,12 @@ public class Collection {
     /// First emits the current state of the document, then emits updates
     /// whenever the document is modified, replaced, or deleted. Survives
     /// disconnects, and re-reads the document if the server cannot resume.
+    /// It re-reads once more when the stream opens, so the first state can
+    /// be emitted twice.
+    ///
+    /// Snapshots re-read current data on every start, so a saved resume
+    /// token is not needed here; `options.onResumeToken` fires as changes
+    /// are read, which can be before a buffered snapshot is handled.
     ///
     /// - Parameter docId: The 24-character hex ObjectId of the document.
     /// - Returns: An AsyncThrowingStream of DocumentSnapshot values.
@@ -225,7 +231,13 @@ public class Collection {
         let callOptions = self.client.callOptions
         // The server matches ids exactly, and the oid filter is not applied in
         // change streams, so watch the collection and filter here.
-        let changes = watch(options: options)
+        // Re-read once the stream answers, so a write made between the first
+        // read and the stream opening is not missed.
+        let changes: ChangeStream = {
+            var stream = watch(options: options)
+            stream.resyncOnOpen = true
+            return stream
+        }()
 
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -334,7 +346,13 @@ extension Collection {
 
         // Capture filter values for matching (convert to simple string-based comparison)
         let filterValues = filter.mapValues { String(describing: $0) }
-        let changes = watch(options: options)
+        // Re-read once the stream answers, so a write made between the first
+        // read and the stream opening is not missed.
+        let changes: ChangeStream = {
+            var stream = watch(options: options)
+            stream.resyncOnOpen = true
+            return stream
+        }()
 
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -343,14 +361,18 @@ extension Collection {
                     req.database = dbName
                     req.collection = collName
                     req.filter = pbFilter
-                    let response = try await grpcClient.listDocuments(req, callOptions: callOptions)
+                    // Read every page: a resync replaces the whole result.
                     var out: [String: SendableDocument] = [:]
-                    for doc in response.documents {
-                        let dict = doc.toDict()
-                        if let id = dict["_id"] as? String {
-                            out[id.lowercased()] = SendableDocument(value: dict)
+                    repeat {
+                        let response = try await grpcClient.listDocuments(req, callOptions: callOptions)
+                        for doc in response.documents {
+                            let dict = doc.toDict()
+                            if let id = dict["_id"] as? String {
+                                out[id.lowercased()] = SendableDocument(value: dict)
+                            }
                         }
-                    }
+                        req.pageToken = response.nextPageToken
+                    } while !req.pageToken.isEmpty
                     return out
                 }
 

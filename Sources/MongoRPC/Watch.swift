@@ -76,11 +76,15 @@ struct ResumableWatchCore {
     private var unreported: Data?
     private var finished = false
 
-    init(open: @escaping OpenWatch, options: WatchOptions) {
+    /// - Parameter resyncOnOpen: report `resync` once the first stream answers,
+    ///   so a caller that read its data before opening can re-read and not
+    ///   miss a write made in between.
+    init(open: @escaping OpenWatch, options: WatchOptions, resyncOnOpen: Bool = false) {
         self.open = open
         self.options = options
         self.resumeAfter = options.resumeAfter
         self.startAfter = options.startAfter
+        self.pendingResync = resyncOnOpen
     }
 
     mutating func next() async throws -> Item? {
@@ -120,7 +124,9 @@ struct ResumableWatchCore {
                 }
                 // The server closed the stream cleanly; reconnect from the token.
             } catch {
-                if Task.isCancelled || error is CancellationError || statusCode(error) == .cancelled {
+                // Only our own cancellation ends the stream quietly; a CANCELLED
+                // status from the server is a failure like any other.
+                if Task.isCancelled || error is CancellationError {
                     return finish()
                 }
                 failure = error
@@ -132,11 +138,14 @@ struct ResumableWatchCore {
                 if !options.reconnect { finish(); throw failure }
                 // The resume point left the oplog: start fresh, and tell the
                 // caller once the new stream is open.
-                resumeAfter = nil
-                startAfter = nil
-                attempts = 0
                 pendingResync = true
-                continue
+                if resumeAfter != nil || startAfter != nil {
+                    resumeAfter = nil
+                    startAfter = nil
+                    attempts = 0
+                    continue
+                }
+                // A fresh stream failed too: back off like any other failure.
             }
             if let failure, let code = statusCode(failure), fatalCodes.contains(code) {
                 finish()
@@ -148,12 +157,16 @@ struct ResumableWatchCore {
                 return nil
             }
             attempts += 1
+            if resumeAfter == nil && startAfter == nil {
+                // No resume point: the next stream starts now, so a change made
+                // since the last one opened would be missed without a re-read.
+                pendingResync = true
+            }
             if let max = options.maxAttempts, attempts > max {
                 finish()
                 throw failure ?? GRPCStatus(code: .unavailable, message: "change stream closed")
             }
-            let base = min(options.maxDelay, options.initialDelay * pow(2, Double(min(attempts - 1, 16))))
-            let delay = base / 2 + Double.random(in: 0...(base / 2))
+            let delay = Self.backoffDelay(attempt: attempts, initial: options.initialDelay, max: options.maxDelay)
             do {
                 try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             } catch {
@@ -178,6 +191,13 @@ struct ResumableWatchCore {
         return .event(resp.event, resumeToken: resumeAfter)
     }
 
+    /// Jittered exponential backoff in seconds; bad option values are clamped.
+    static func backoffDelay(attempt: Int, initial: TimeInterval, max maxDelay: TimeInterval) -> TimeInterval {
+        func clean(_ v: TimeInterval) -> TimeInterval { v.isFinite ? Swift.min(Swift.max(v, 0), 3600) : 0 }
+        let base = Swift.min(clean(maxDelay), clean(initial) * pow(2, Double(Swift.min(Swift.max(attempt - 1, 0), 16))))
+        return base / 2 + Double.random(in: 0...(base / 2))
+    }
+
     @discardableResult
     private mutating func finish() -> Item? {
         finished = true
@@ -199,9 +219,10 @@ public struct ChangeStream: AsyncSequence, Sendable {
 
     let open: OpenWatch
     let options: WatchOptions
+    var resyncOnOpen = false
 
     public func makeAsyncIterator() -> Iterator {
-        Iterator(core: ResumableWatchCore(open: open, options: options))
+        Iterator(core: ResumableWatchCore(open: open, options: options, resyncOnOpen: resyncOnOpen))
     }
 
     public struct Iterator: AsyncIteratorProtocol {
